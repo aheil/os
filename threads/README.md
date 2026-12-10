@@ -3,7 +3,7 @@
 ## Lernziele
 
 * Unterschied zwischen Prozessen und Threads **kennen lernen**
-* Thread-API in C **nutzen können**
+* Thread-API in C und Java **nutzen können**
 
 ## Was sind Threads
 
@@ -31,7 +31,7 @@
 
 **Multi-Thread-Adressräume**
 
-Threads laufen unabhängig, rufen eigene Routinen mit eigenen lokalen Variablen und Rücksprungadressen auf und benötigen daher **dedizierte Stacks** (engl. thread-local storage)
+Threads laufen unabhängig, rufen eigene Routinen mit eigenen lokalen Variablen und Rücksprungadressen auf und benötigen daher jeweils einen **eigenen Stack** (ein Stack pro Thread). Nicht zu verwechseln mit _thread-local storage_ (TLS): Damit sind Variablen gemeint, von denen jeder Thread eine eigene Kopie besitzt.
 
 \
 ![](<../.gitbook/assets/os.08.multi_thread_address_space (2).png>)\
@@ -40,7 +40,7 @@ Threads laufen unabhängig, rufen eigene Routinen mit eigenen lokalen Variablen 
 
 **Offensichtlich:** Parallelisierung, sobald mehrere CPUs bereitstehen, können Aufgaben gleichzeitig durchgeführt werden
 
-**Etwas subtiler:** Würde ein Prozess aufgrund einer I/O-Operation geblockt werden, könnte ein weitere Thread im Prozess weiterlaufen und somit das **blockieren des Prozesses vermeiden**
+**Etwas subtiler:** Würde ein Prozess aufgrund einer I/O-Operation geblockt werden, könnte ein weiterer Thread im Prozess weiterlaufen und somit das **Blockieren des Prozesses vermeiden**
 
 **Vorteil:** Threads greifen auf dieselben Daten innerhalb eines Prozesses zu.
 
@@ -61,7 +61,7 @@ Konsequenz: Nicht-deterministische Programmläufe und Ergebnisse
 * Variable für Counter liegt bei Adresse 0x8049a1c
 * Wert der Variable wird in Register eax geladen (Zeile 1)
 * Wert wird um 1 erhöht (Zeile 2)
-* Neuer Wert wird aus Register zurück an Andresse 0x8049a1c geschrieben
+* Neuer Wert wird aus Register zurück an Adresse 0x8049a1c geschrieben
 
 ```
 mov 0x8049a1c, %eax
@@ -69,7 +69,7 @@ add $0x1, %eax
 mov %eax, 0x8049a1c
 ```
 
-**Annahme: Es gbit twei Threads, T1 und T2**
+**Annahme: Es gibt zwei Threads, T1 und T2**
 
 * T1 führt den Code aus und erhöht den Wert (z.B. 50) um 1
 * In Register eax steht nun 51
@@ -94,7 +94,7 @@ mov %eax, 0x8049a1c
 * Führt zu einem nicht-deterministischen Programmfehler, der in der Regel schwer zu finden ist (Ergebnis heißt auf engl. indeterminate)
 * Code, der die Race Condition auslösen kann wird **kritischer Abschnitt** (engl. critical section) genannt
 * Greift auf eine **gemeinsame Variable** (engl. shared variable) bzw. **gemeinsame Ressource** (engl. shared resource).
-* Durch **wechselseitigen Ausschluss** (engl. mutual exclusion) wird erreicht, dass wenn sich ein Thread in einem kritischen Abschnitt befindet, kein anderer Thread auf diesen Code zugreifen kann…
+* Durch **wechselseitigen Ausschluss** (engl. mutual exclusion) wird erreicht, dass wenn sich ein Thread in einem kritischen Abschnitt befindet, kein anderer Thread einen kritischen Abschnitt betreten kann, der auf dieselbe Ressource zugreift…
 * Aber wie?
 
 ## Thread API
@@ -105,10 +105,12 @@ Fragestellung: Welche Schnittstellen muss das Betriebssystem bereitstellen, um T
   * Ein Thread erzeugen
   * Auf einen Thread warten
   * Locks = Ausschluss aus kritischem Abschnitt
-  * Condition Variable (dt. Monitor = Synchronisationsmechanismus)
+  * Condition Variable (dt. Bedingungsvariable, ein Synchronisationsmechanismus)
 
 **4 Argumente** erforderlich: `thread`, `attr`, `start routine`, `arg`
 
+{% tabs %}
+{% tab title="C" %}
 ```
 #include <pthread.h>
 int pthread_create(pthread_t *thread,
@@ -116,28 +118,61 @@ int pthread_create(pthread_t *thread,
                    void *(*start_routine)(void*),
                    void *arg); 
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+// java.lang.Thread
+public Thread(Runnable task);   // Thread-Objekt erzeugen
+public void start();            // Thread starten
+
+// Beispiel: Argument wird vom Lambda eingefangen
+int arg = 42;
+Thread thread = new Thread(() -> startRoutine(arg)); // startRoutine: beliebige eigene Methode
+thread.start();
+```
+
+{% hint style="info" %}
+`thread` entspricht dem `Thread`-Objekt, `start_routine` einem `Runnable` (Lambda oder Methodenreferenz statt Funktionszeiger). `arg` entfällt, weil das Lambda die benötigten Werte einfängt. Attribute wie Priorität oder Daemon-Status (`attr`) werden vor `start()` am Objekt gesetzt.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 
 * `thread`
-  * Pointer auf Struktur vom Typ `pthread_t`, wird genutzt um mit dem Thread zu interagieren
+  * Zeiger auf eine Variable vom Typ `pthread_t`, in der die ID des neuen Threads gespeichert wird. Über sie wird später mit dem Thread interagiert
 * `attr`
   * Spezifiziert die Attribute des Threads (Größe d. Stacks, Scheduling Priorität etc.)
 * `start_routine`
   * Function Pointer auf Routine, die vom Thread ausgeführt werden soll
 * `arg`
-  * Argument, das an den Anfang des Threads übergeben wird
+  * Argument, das an die Startroutine des Threads übergeben wird
 
 **Auf einen Thread warten**
 
+{% tabs %}
+{% tab title="C" %}
 ```
 int pthread_join(pthread_t thread, void **value_ptr);
 ```
+{% endtab %}
 
-* `pthread_t`
-  * Spezifiziert den Thread, auf den gestartet wird
+{% tab title="Java" %}
+```java
+public final void join() throws InterruptedException;
+```
+
+{% hint style="info" %}
+`join()` liefert keinen Rückgabewert. Soll ein Thread ein Ergebnis zurückgeben, verwendet man in Java ein `Callable` mit einem `Future`, dessen Methode `get()` wartet und den Wert liefert.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
+
+* `thread`
+  * Spezifiziert den Thread, auf den gewartet wird
 * `value_ptr`
   * Zeiger auf den Rückgabewert der Routine
 * Einen Thread mittels `pthread_create` zu erzeugen und direkt danach mittels `pthread_join` auf dessen Beendigung zu warten ist natürlich nicht sonderlich sinnvoll
-* In diesem Fall ist ein einfacher Prozeduraufruf einfacher.
+* In diesem Fall wäre ein normaler Funktionsaufruf einfacher.
 * Wenn der Thread jedoch gestartet wird, und erst im späteren Verlauf des Programms auf seine Beendigung gewartet wird, macht es wieder Sinn
 
 <figure><img src="../.gitbook/assets/os.08.thread.png" alt=""><figcaption></figcaption></figure>
@@ -148,19 +183,40 @@ Locks<br>
 * Funktionen für den gegenseitigen Ausschluss
 * **Mutex:** Mutual Exclusion Object
 
+{% tabs %}
+{% tab title="C" %}
 ```
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_lock(&lock); 
 x = x + 1; // critical section
 pthread_mutex_unlock(&lock);
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+ReentrantLock lock = new ReentrantLock();
+lock.lock();
+try {
+    x = x + 1; // critical section
+} finally {
+    lock.unlock();
+}
+
+// Alternativ mit dem Schlüsselwort synchronized (jedes Objekt kann Lock sein):
+synchronized (lockObjekt) {   // lockObjekt: beliebiges gemeinsames Objekt, z.B. new Object()
+    x = x + 1; // critical section
+}
+```
+{% endtab %}
+{% endtabs %}
 
 **Wie funktioniert ein Mutex?**
 
 * Kritischer Abschnitt kann nur betreten werden, wenn man (der Code) in Besitz des Mutex ist
-* Beispiel hier: `pthread_mutex_loc` setzt das Mutex, und kein anderer Thread (mit dem gleichen Code) kann diesen Code-Abschnitt betreten, bevor `pthread_mutex_unlock` aufgerufen wurde
+* Beispiel hier: `pthread_mutex_lock` setzt den Mutex, und kein anderer Thread, der denselben Mutex verwendet, kann einen dadurch geschützten Code-Abschnitt betreten, bevor `pthread_mutex_unlock` aufgerufen wurde
 * Wie wird das erreicht?
-  * Ist der Lock gesetzt, kehrt die Routine `pthread_mutex_lock` erst zurück, nachdem das Mutex freigegeben wurde
+  * Ist der Lock gesetzt, kehrt die Routine `pthread_mutex_lock` erst zurück, nachdem der Mutex freigegeben wurde
 
 **Condition Variables**
 
@@ -169,16 +225,32 @@ Verständigung zwischen Threads
 * z.B. ein Thread wartet auf etwas von einem anderen Thread
 * `pthread_cond_wait` lässt den Thread warten, bis er das entsprechende Signal bekommt, dass er weitermachen kann
 
+{% tabs %}
+{% tab title="C" %}
 ```
 int pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *mutex);
 int pthread_cond_signal(pthread_cond_t *cond);
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+// java.util.concurrent.locks.Condition (erzeugt über lock.newCondition())
+void await() throws InterruptedException;
+void signal();
+
+// klassische Alternative auf jedem Objekt (innerhalb von synchronized):
+public final void wait() throws InterruptedException;
+public final void notify();
+```
+{% endtab %}
+{% endtabs %}
 
 **Zusammenfassung**
 
-* Durch das Aufrufen einer `lock`-Routine wird versucht Zugriff auf ein ein Lock, also eine Art Token zu erhalten, die das alleinige Ausführungsrecht eines kritischen Abschnitts sicherstellt
+* Durch das Aufrufen einer `lock`-Routine wird versucht, Zugriff auf ein Lock, also eine Art Token zu erhalten, die das alleinige Ausführungsrecht eines kritischen Abschnitts sicherstellt
 * Ruft jemand anderes nun `lock` auf, kehrt diese Methode solange nicht zurück, wie das Lock nicht freigegeben wurde
-* Erst wenn der ursprüngliche Aufrufer durch `unlock` das Lock wieder frei gibt, kehrt eine der bisher aufgerufene `lock`-Routinen zurück und lässt die Ausführung des kritischen Abschnitts zu<br>
+* Erst wenn der ursprüngliche Aufrufer durch `unlock` das Lock wieder frei gibt, kehrt eine der bisher aufgerufenen `lock`-Routinen zurück und lässt die Ausführung des kritischen Abschnitts zu<br>
 
 **Anforderungen an ein Lock**
 
@@ -192,6 +264,8 @@ Durch Ausschalten der Interrupts, wird Code in einem kritischen Abschnitt nicht 
 
 
 
+{% tabs %}
+{% tab title="C" %}
 ```
 void lock() {
   DisableInterrupts();
@@ -200,6 +274,14 @@ void unlock() {
   EnableInterrupts();
 }
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+{% hint style="info" %}
+**Kein Java-Pendant.** Interrupts ein- und auszuschalten ist eine privilegierte Operation, die nur das Betriebssystem im Kernel-Modus ausführen darf. Java-Programme laufen als normaler Benutzerprozess auf der JVM und haben darauf keinen Zugriff. `Thread.interrupt()` hat trotz des Namens nichts mit Hardware-Interrupts zu tun: Es setzt nur ein Flag, das einen wartenden Thread aufweckt.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 
 **Pro und Contra deaktivierte Interrupts**
 
@@ -209,8 +291,9 @@ Vorteil:
 
 Nachteil(e):
 
-* Privilegierte Operation könnte ggf. missbraucht werden, indem am Anfang vom ganzen Programm `lock und erst am Ende `` unlock` aufgerufen wird
+* Privilegierte Operation könnte ggf. missbraucht werden, indem am Anfang vom ganzen Programm `lock` und erst am Ende `unlock` aufgerufen wird
 * Funktioniert nicht auf Multi-CPU-Systemen
+* Sind die Interrupts längere Zeit ausgeschaltet, können Interrupts verloren gehen, z.B. das Signal eines Geräts, dass eine I/O-Operation abgeschlossen ist
 * Wird, wenn überhaupt, nur vom Betriebssystem intern genutzt, um auf eigene Datenstrukturen zuzugreifen oder um ungünstige Interrupt-Situationen vorzubeugen
 
 Ansatz 2: Einfache Variable<br>
@@ -231,7 +314,7 @@ Grundidee:
 **Probleme**
 
 * **Problem 1 (Korrektheit):** Durch ungünstige Context-Switches schaffen es beide Threads nun zu laufen, da beide Threads das Flag auf 1 setzen konnten
-* **Problem 2 (Performance):** Während ein Thread auf das Lock wartet, prüft er ständig die Variable und verschwendet Rechenzeit des anderen Prozesses z.B. durch Context-Switch, Speicherzugriff, etc. (eng. spin-waiting)
+* **Problem 2 (Performance):** Während ein Thread auf das Lock wartet, prüft er ständig die Variable und belegt dabei die CPU, ohne etwas Sinnvolles zu tun. Auf einem System mit nur einer CPU kann der Thread, der das Lock hält, in dieser Zeit nicht weiterarbeiten und das Lock nicht freigeben (engl. spin-waiting)
 
 ## Ansatz 3: Spin Locks mit Test-and-Set
 
@@ -241,27 +324,94 @@ Grundidee:
 * Setzt gleichzeitig den Wert an `*old_ptr` auf den Inhalt von new
 * Wichtig: Diese Operationen werden atomar aufgerufen!
 
+{% tabs %}
+{% tab title="C" %}
 ```
 int TestAndSet(int *old_ptr, int new) {
-  int old = *old_ptr; // fetch old value at old_ptr 3 
+  int old = *old_ptr; // fetch old value at old_ptr
   *old_ptr = new; // store ’new’ into old_ptr
   return old; // return the old value
 }
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+import java.util.concurrent.atomic.AtomicBoolean;
+
+AtomicBoolean flag = new AtomicBoolean(false);
+
+// getAndSet ist das Test-and-Set von Java:
+// liefert den alten Wert und setzt atomar den neuen
+boolean testAndSet(AtomicBoolean flag, boolean neu) {
+    return flag.getAndSet(neu);
+}
+```
+
+{% hint style="info" %}
+Java bietet keinen direkten Zugriff auf Speicheradressen oder Maschinenbefehle wie `xchg`. Die Klassen in `java.util.concurrent.atomic` kapseln diese Hardware-Operationen. Auf x86 wird `getAndSet` in der Regel zu einem solchen atomaren Austausch (`xchg`) übersetzt.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
+
+**Spin Lock mit Test-and-Set**
+
+{% tabs %}
+{% tab title="C" %}
+```c
+typedef struct __lock_t {
+  int flag;
+} lock_t;
+
+void init(lock_t *lock) {
+  lock->flag = 0; // 0: Lock ist frei, 1: Lock ist belegt
+}
+
+void lock(lock_t *lock) {
+  while (TestAndSet(&lock->flag, 1) == 1)
+    ; // spin-wait (nichts tun)
+}
+
+void unlock(lock_t *lock) {
+  lock->flag = 0;
+}
+```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+import java.util.concurrent.atomic.AtomicBoolean;
+
+class SpinLock {
+    // false: Lock ist frei, true: Lock ist belegt
+    private final AtomicBoolean flag = new AtomicBoolean(false);
+
+    void lock() {
+        while (flag.getAndSet(true))
+            Thread.onSpinWait(); // spin-wait (Hinweis an die CPU, gibt die CPU NICHT ab)
+    }
+
+    void unlock() {
+        flag.set(false);
+    }
+}
+```
+{% endtab %}
+{% endtabs %}
 
 **Es funktioniert weil...**
 
 **Szenario 1**
 
 * Annahme, Thread ruft `lock` auf und kein anderer Thread hält das Lock (flag==0)
-* `TestAndSet` liefert 0, also wird der aufrufende Thread nicht weite prüfen (spinning)
+* `TestAndSet` liefert 0, also muss der aufrufende Thread nicht weiter prüfen (kein spinning)
 * Das Flag wird außerdem auf 1 gesetzt (atomar!), d.h. kein anderer Thread kann das Lock erhalten
 * Ist der Thread fertig, ruft er `unlock` auf und das Flag wird wieder auf 0 gesetzt
 
 **Szenario 2**
 
 * Annahme, Ein anderer Thread hält das Lock (flag==1)
-* `TestAndSet` liefert 1, also wird der aufrufende Thread nicht weite prüfen (spinning)
+* `TestAndSet` liefert 1, also prüft der aufrufende Thread immer wieder (spinning)
 * Das Flag wird außerdem auf 1 gesetzt (atomar!), das ist aber nicht schlimm
 * Solange der andere Thread das Lock besitzt, liefert `TestAndSet` immer 1
 
@@ -269,9 +419,9 @@ int TestAndSet(int *old_ptr, int new) {
 
 * Wir haben das erste funktionierende Lock gebaut
 * Spin Lock: Einfachste Variante, dreht sich (engl. to spin) solang unter der Verwendung von CPU Cycles bis das Lock verfügbar wird
-* Benötigt einen Preemtive Scheduler (Sie erinnern sich!?), der Threads via Timer unterbricht, damit ein anderer Thread laufen kann  ohne Preemtive Scheduling machen Spin Locks auf Systemen mit nur einer CPU keinen Sinn, da der Thread sonst nie die CPU freigeben würde
+* Benötigt einen Preemptive Scheduler (Sie erinnern sich!?), der Threads via Timer unterbricht, damit ein anderer Thread laufen kann. Ohne Preemptive Scheduling machen Spin Locks auf Systemen mit nur einer CPU keinen Sinn, da der Thread sonst nie die CPU freigeben würde
 
-> In x86 z.B. via `xchg` realisiert (x86 Instruction Set Reference1): „... This instruction is useful for implementing semaphores or similar data structures for process synchronization.”
+> In x86 z.B. via `xchg` realisiert (x86 Instruction Set Reference \[1]): „... This instruction is useful for implementing semaphores or similar data structures for process synchronization.”
 
 **Spin Locks: Kurze Betrachtung**
 
@@ -281,7 +431,7 @@ int TestAndSet(int *old_ptr, int new) {
 
 **Fairness**
 
-* Nope, es kann sein, dass der wartende Thread niemals in den kritischen Abschnitt kommt, und können somit zum „verhungern“ eines anderen Threads führen
+* Nope, es kann sein, dass ein wartender Thread niemals in den kritischen Abschnitt kommt. Spin Locks können somit zum „Verhungern“ eines Threads führen
 
 **Performanz**
 
@@ -289,13 +439,15 @@ int TestAndSet(int *old_ptr, int new) {
 
 ## Ansatz 4: Compare-and-Swap
 
-Wird ebenfalls in gängigen Systemen (x86 via `cmpxchg`) eingesetzt2
+Wird ebenfalls in gängigen Systemen (x86 via `cmpxchg`) eingesetzt \[2]
 
 * Prüft, ob der Wert an Adresse von `ptr` dem Wert von `expected` entspricht
 * Falls ja, wird der Wert von `new` gesetzt
-* Dann wird der (unveränderte) Wert von `original`zurück geleifert
-* Nutzung analog zu Test-and-Swap
+* Dann wird der ursprüngliche Wert `original` zurückgeliefert
+* Nutzung analog zu Test-and-Set
 
+{% tabs %}
+{% tab title="C" %}
 ```
 int CompareAndSwap(int *ptr, int expected, int new) {
   int original = *ptr;
@@ -304,6 +456,23 @@ int CompareAndSwap(int *ptr, int expected, int new) {
   return original;
 }
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+import java.util.concurrent.atomic.AtomicInteger;
+
+AtomicInteger wert = new AtomicInteger(0);
+
+// compareAndExchange: setzt neu, falls der aktuelle Wert == expected ist,
+// und liefert den ursprünglichen Wert zurück (wie CompareAndSwap oben)
+int original = wert.compareAndExchange(expected, neu);
+
+// compareAndSet: gleiche Operation, liefert aber true/false (Erfolg ja/nein)
+boolean erfolg = wert.compareAndSet(expected, neu);
+```
+{% endtab %}
+{% endtabs %}
 
 Yield<br>
 ---------
@@ -313,6 +482,8 @@ Yield<br>
 * Was aber, wenn viele Threads um das Lock konkurrieren?
 * Dann werden sehr viele Context Switches ausgeführt, und wie wir wissen, lohnen sich diese erst ab einer gewissen Laufzeit
 
+{% tabs %}
+{% tab title="C" %}
 ```
 void init() { 
   flag = 0;
@@ -327,6 +498,29 @@ void unlock() {
   flag = 0;
 } 
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+import java.util.concurrent.atomic.AtomicBoolean;
+
+final AtomicBoolean flag = new AtomicBoolean(false); // init: flag = 0
+
+void lock() {
+    while (flag.getAndSet(true))   // TestAndSet(&flag, 1) == 1
+        Thread.yield();            // give up the CPU
+}
+
+void unlock() {
+    flag.set(false);
+}
+```
+
+{% hint style="info" %}
+`Thread.yield()` ist laut Java-Dokumentation nur ein Hinweis an den Scheduler, den er auch ignorieren darf. Für echten Code nimmt man in Java statt eines selbst gebauten Spin Locks immer `ReentrantLock` oder `synchronized`. Diese lassen wartende Threads vom Betriebssystem schlafen legen.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 
 <br>
 
@@ -334,6 +528,7 @@ void unlock() {
 * Der Scheduler entscheidet darüber, welcher Thread als nächstes ausgeführt wird
 * Je nachdem welcher Thread ausgewählt wird, wartet dieser auf das Lock oder entschedult (mittels `yield`) sich, während ein anderer Thread hätte ausgeführt werden können
 * In beiden Fällen ist dies reine Verschwendung von Rechenkapazität
+* Außerdem löst `yield` das Fairness-Problem nicht: Ein Thread kann sich immer wieder entschedulen, während andere Threads das Lock bekommen, und so verhungern
 
 Wie kann diese Situation verbessert werden? Hier hilft uns das Betriebssystem!
 

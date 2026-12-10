@@ -9,9 +9,19 @@ Ein Thread kann aus dem Warten aufwachen, **ohne dass jemand ihn absichtlich gew
 
 Ein Thread wartet:
 
+{% tabs %}
+{% tab title="C" %}
 ```c
 wait(condition);
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+condition.await();
+```
+{% endtab %}
+{% endtabs %}
 
 Er wacht auf - **aber die Bedingung ist noch falsch**.
 
@@ -29,11 +39,27 @@ Er wacht auf - **aber die Bedingung ist noch falsch**.
 
 Darum schreibt man:
 
+{% tabs %}
+{% tab title="C" %}
 ```c
 while (!logicalCondition) { // logische Bedingung
   wait(wakeUpCondition);    // Synchronisationsmechanismus, zusammen mit einem Mutex
 }
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+while (!logicalCondition) {   // logische Bedingung
+    wakeUpCondition.await();  // Condition, zusammen mit einem ReentrantLock
+}
+```
+
+{% hint style="info" %}
+Spurious Wakeups gibt es auch in Java, sowohl bei `Condition.await()` als auch bei `Object.wait()`. Die Java-Dokumentation verlangt deshalb ausdrücklich, das Warten in einer Schleife zu prüfen.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 
 #### Hinweis:&#x20;
 

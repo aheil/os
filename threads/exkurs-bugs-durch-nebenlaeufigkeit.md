@@ -35,18 +35,45 @@ Beispiel aus MySQL:
 
 Thread 11
 
+{% tabs %}
+{% tab title="C" %}
 ```
 if (thd->proc_info) 
 { 
   fputs(thd->proc_info, ...); 
 }
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+if (thd.procInfo != null)
+{
+  System.out.print(thd.procInfo);
+}
+```
+{% endtab %}
+{% endtabs %}
 
 Thread 2:
 
+{% tabs %}
+{% tab title="C" %}
 ```
 thd->proc_info = NULL;
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+thd.procInfo = null;
+```
+
+{% hint style="info" %}
+In Java stürzt das Programm hier nicht mit einem Speicherzugriffsfehler ab. Stattdessen wirft es eine `NullPointerException` oder gibt `null` aus. Die Atomic Violation bleibt trotzdem bestehen. Abhilfe schafft auch hier ein Lock (`synchronized`/`ReentrantLock`) um Prüfung und Zugriff, oder man liest das Feld einmal in eine lokale Variable.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 
 * Thread 1 prüft auf Nicht-Null, um dann einen Wert zu setzen
 * Wird Thread 1 nach der Prüfung (also vor dem Setzen des Wertes unterbrochen) und Thread 2 setzt den Pointer auf Null, dann passiert was?
@@ -60,19 +87,49 @@ thd->proc_info = NULL;
 
 Thread 1:
 
+{% tabs %}
+{% tab title="C" %}
 ```
 void init() {
   mThread = PR_CreateThread(mMain, ...);
 }
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+void init() {
+  // Thread.ofPlatform().start(...) erzeugt UND startet den Thread –
+  // die Zuweisung an mThread erfolgt erst danach
+  mThread = Thread.ofPlatform().start(this::mMain);
+}
+```
+{% endtab %}
+{% endtabs %}
 
 Thread 2:
 
+{% tabs %}
+{% tab title="C" %}
 ```
 void mMain(...) {
   mState = mThread->State;
 }
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+void mMain() {
+  mState = mThread.getState();   // mThread kann hier noch null sein!
+}
+```
+
+{% hint style="info" %}
+Schreibt man in Java `mThread = new Thread(...); mThread.start();`, ist die Zuweisung abgeschlossen, bevor der Thread startet. Der Fehler tritt dann nicht auf. Die Order Violation entsteht erst, wenn Erzeugen und Starten in einem Schritt passieren. Ohne `volatile` oder Synchronisation ist außerdem nicht garantiert, dass der neue Thread die Zuweisung überhaupt sieht.
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 
 Was passiert hier?
 
@@ -94,17 +151,52 @@ Wie entsteht eigentlich ein Deadlock?
 
 Thread 1:&#x20;
 
+{% tabs %}
+{% tab title="C" %}
 ```
 pthread_mutex_lock(L1); 
 pthread_mutex_lock(L2);
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+L1.lock();
+L2.lock();
+```
+{% endtab %}
+{% endtabs %}
 
 Thread 2:
 
+{% tabs %}
+{% tab title="C" %}
 ```
 pthread_mutex_lock(L2); 
 pthread_mutex_lock(L1);
 ```
+{% endtab %}
+
+{% tab title="Java" %}
+```java
+L2.lock();
+L1.lock();
+```
+
+{% hint style="info" %}
+`L1` und `L2` sind hier `ReentrantLock`-Objekte. Mit `synchronized` sieht derselbe Deadlock so aus:
+
+```java
+// Thread 1                 // Thread 2
+synchronized (L1) {         synchronized (L2) {
+  synchronized (L2) {         synchronized (L1) {
+    ...                         ...
+  }                           }
+}                           }
+```
+{% endhint %}
+{% endtab %}
+{% endtabs %}
 
 * Thread 1 hält Lock `L1`, wartet auf Lock `L2`, allerdings hält Thread 2 das Lock `L2` und wartet auf `L1`
 * Problem: Der Deadlock muss nicht zwangsweise auftreten
